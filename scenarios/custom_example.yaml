@@ -1,0 +1,133 @@
+# Custom DR Scenario Definitions
+#
+# This file shows all supported fields. Use it as a template for your own runbooks.
+# Run with: python -m src.cli.add --file scenarios/custom_example.yaml
+#
+# Two modes per scenario:
+#   1. Provide 'content' directly → your own pre-written runbook text / Markdown.
+#   2. Set 'generate: true'       → Claude generates the runbook from the metadata.
+#
+# Required fields: category, name, severity
+# Optional fields: title, doc_id, tags, description, content, generate
+
+scenarios:
+
+  # -------------------------------------------------------------------------
+  # Example 1: Your own pre-written runbook (no LLM generation)
+  # -------------------------------------------------------------------------
+  - category: database
+    name: aurora_read_replica_lag
+    severity: critical
+    title: "Aurora: Read Replica Falling Behind"
+    tags:
+      - aurora
+      - rds
+      - replication
+      - lag
+      - mysql
+    content: |
+      ## Aurora Read Replica Lag — Runbook
+
+      ### Overview
+      Aurora read replicas use a shared storage layer, but replica lag can still
+      occur when the replica cannot apply binlog events fast enough.
+
+      ### Symptoms
+      - CloudWatch metric `AuroraReplicaLag` > 1000 ms
+      - Queries routed to the reader endpoint returning stale data
+      - Application errors: "Lock wait timeout exceeded"
+
+      ### Immediate Mitigation (first 5 minutes)
+      1. Route all traffic away from the reader endpoint temporarily:
+         ```
+         # Update your application's READER_DB_HOST to point to the writer endpoint
+         export READER_DB_HOST=$WRITER_DB_HOST
+         ```
+      2. Check current lag in RDS console → Monitoring → AuroraReplicaLag.
+      3. If lag > 60 seconds, consider promoting the replica to a standalone instance.
+
+      ### Investigation
+      ```sql
+      -- On the replica, check relay log position
+      SHOW SLAVE STATUS\G
+
+      -- Check for long-running queries blocking apply
+      SELECT * FROM information_schema.PROCESSLIST
+      WHERE TIME > 10
+      ORDER BY TIME DESC;
+      ```
+
+      ### Recovery
+      1. Kill any blocking long-running queries on the replica.
+      2. If the replica is too far behind, reboot it via RDS console.
+      3. Monitor `AuroraReplicaLag` until it returns below 100 ms.
+
+      ### Prevention
+      - Set a CloudWatch alarm on `AuroraReplicaLag > 500ms`.
+      - Avoid running heavy analytical queries directly on the replica during peak hours.
+      - Consider read replica auto-scaling for sustained read load.
+
+  # -------------------------------------------------------------------------
+  # Example 2: Let Claude generate the runbook
+  # -------------------------------------------------------------------------
+  - category: infrastructure
+    name: eks_node_not_ready
+    severity: high
+    title: "EKS: Node Enters NotReady State"
+    tags:
+      - kubernetes
+      - eks
+      - node
+      - not-ready
+      - kubelet
+    generate: true
+    # 'description' is passed to Claude as additional context
+    description: >
+      We run EKS 1.29 on m5.xlarge spot instances. Nodes occasionally enter
+      NotReady state due to kubelet failures, disk pressure, or spot interruptions.
+      Include AWS-specific commands (kubectl, aws cli) and steps for both
+      spot and on-demand node groups.
+
+  # -------------------------------------------------------------------------
+  # Example 3: Minimal entry — just the required fields, raw content
+  # -------------------------------------------------------------------------
+  - category: application
+    name: celery_worker_crash_loop
+    severity: high
+    tags:
+      - celery
+      - worker
+      - crash-loop
+      - python
+      - redis
+    content: |
+      ## Celery Worker Crash Loop
+
+      ### Symptoms
+      - Celery workers restart repeatedly (visible in `docker ps` or k8s pod restarts)
+      - Tasks stuck in PENDING state
+      - Redis memory usage normal; no broker errors
+
+      ### Immediate Mitigation
+      1. Scale down the affected worker pool to 0 replicas to stop the crash loop.
+      2. Check worker logs: `kubectl logs -l app=celery-worker --previous`
+
+      ### Investigation
+      Common causes:
+      - Unhandled exception in a task that kills the worker process
+      - Dependency import error after a bad deploy
+      - Redis connection error on startup
+
+      ```bash
+      # Check last 100 lines of crash logs
+      kubectl logs deployment/celery-worker --previous --tail=100
+
+      # Check if the issue is a bad deploy
+      kubectl rollout history deployment/celery-worker
+      ```
+
+      ### Recovery
+      1. Roll back the deployment if the issue started after a release:
+         `kubectl rollout undo deployment/celery-worker`
+      2. Fix the underlying task error and redeploy.
+      3. Scale worker replicas back up and monitor restart count.

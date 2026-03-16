@@ -1,0 +1,42 @@
+# Article, presentation, figures
+article_rag_dr_chatbot.docx
+presentation_rag_dr.pptx
+fig1_architecture.png
+fig2_multi_region.png
+fig3_evaluation.png
+generate_article.py
+*.docx
+*.pptx
+
+# Environment / secrets
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Virtual environment
+venv/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# macOS
+.DS_Store
+
+# AWS
+.aws/
+*.pem
+*.key
